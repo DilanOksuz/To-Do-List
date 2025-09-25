@@ -1,0 +1,89 @@
+<!DOCTYPE html>
+<html lang="tr">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Görev Listem</title>
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body>
+    <h1>Görev Listem</h1>
+
+    <form id="taskForm" autocomplete="off">
+      <input
+        id="taskInput"
+        type="text"
+        placeholder="Görev başlığı..."
+        aria-label="Görev başlığı"
+      />
+
+      <label>
+        Başlangıç (opsiyonel):
+        <input id="startDate" type="date" aria-label="Başlangıç tarihi" />
+      </label>
+
+      <label>
+        Bitiş (opsiyonel):
+        <input id="endDate" type="date" aria-label="Bitiş tarihi" />
+      </label>
+
+      <label>
+        Kategori:
+        <select id="categorySelect" aria-label="Kategori seç"></select>
+      </label>
+
+      <button id="addBtn" type="submit">Görev Ekle</button>
+      <button id="clearBtn" type="button">Hepsini Sil</button>
+    </form>
+
+    <section id="categoryManager" aria-label="Kategori yönetimi">
+      <h2>Kategori Yönetimi</h2>
+      <div class="row">
+        <input
+          id="newCategoryInput"
+          type="text"
+          placeholder="Yeni kategori adı..."
+          aria-label="Yeni kategori"
+        />
+        <button id="addCategoryBtn" type="button">Kategori Ekle</button>
+      </div>
+      <ul id="categoryList"></ul>
+    </section>
+
+    <div class="toolbar" role="region" aria-label="Filtre ve sıralama">
+      <input
+        id="searchInput"
+        type="search"
+        placeholder="Ara (başlık/kategori)..."
+        aria-label="Arama"
+      />
+      <label>
+        Sadece kategori:
+        <select id="filterCategory"></select>
+      </label>
+      <label>
+        Sıralama:
+        <select id="sortSelect" aria-label="Sıralama">
+          <option value="createdAsc">Oluşturulma ↑ (eski → yeni)</option>
+          <option value="createdDesc">Oluşturulma ↓ (yeni → eski)</option>
+          <option value="titleAsc">Başlık A → Z</option>
+          <option value="titleDesc">Başlık Z → A</option>
+          <option value="dueAsc">Bitiş (son teslim) ↑</option>
+          <option value="dueDesc">Bitiş (son teslim) ↓</option>
+        </select>
+      </label>
+      <button id="resetFiltersBtn" type="button">Filtreleri Temizle</button>
+    </div>
+
+    <p id="counter">0 görev</p>
+    <ul id="task-list" aria-live="polite"></ul>
+
+    <p id="completed-task" hidden>Tamamlanmış Görevler</p>
+    <ul id="completed-task-list" hidden></ul>
+
+    <p id="non-completed-task" hidden>Tamamlanmamış Görevler</p>
+    <ul id="non-completed-task-list" hidden></ul>
+
+    <script src="app.js"></script>
+  </body>
+</html>

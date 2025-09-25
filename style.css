@@ -1,0 +1,8 @@
+.overdue {
+  border-left: 4px solid #d32f2f;
+  background: #fff5f5;
+}
+
+.completed {
+  text-decoration: line-through;
+}
