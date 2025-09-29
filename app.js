@@ -4,8 +4,15 @@ let categories = [];
 let uiState = {
   search: "",
   filterCategory: "Tümü",
-  sort: "createdAsc",
+  sort: "createdDesc",
+  filterStatus: "all",
+  filterStart: "",
+  filterEnd: "",
 };
+
+const UPCOMING_START_DAYS = 3;
+const UPCOMING_DUE_DAYS = 3;
+const DAY_MS = 24 * 60 * 60 * 1000;
 
 function loadTasks() {
   try {
@@ -16,11 +23,9 @@ function loadTasks() {
     localStorage.removeItem("tasks");
   }
 }
-
 function saveTasks() {
   localStorage.setItem("tasks", JSON.stringify(tasks));
 }
-
 function loadCategories() {
   try {
     const saved = localStorage.getItem("categories");
@@ -30,7 +35,6 @@ function loadCategories() {
     localStorage.removeItem("categories");
   }
 }
-
 function saveCategories() {
   localStorage.setItem("categories", JSON.stringify(categories));
 }
@@ -41,13 +45,11 @@ function isValidDateStr(d) {
   const dt = new Date(d + "T00:00:00");
   return !Number.isNaN(dt.getTime());
 }
-
 function isStartLEEnd(startStr, endStr) {
   const s = new Date(startStr + "T00:00:00").getTime();
   const e = new Date(endStr + "T00:00:00").getTime();
   return s <= e;
 }
-
 function fmtRange(startStr, endStr) {
   const s = startStr || "";
   const e = endStr || "";
@@ -56,52 +58,86 @@ function fmtRange(startStr, endStr) {
   if (!s && e) return `→ ${e}`;
   return "";
 }
+function fmtCreatedAt(iso) {
+  try {
+    return new Date(iso).toLocaleString("tr-TR", {
+      dateStyle: "short",
+      timeStyle: "short",
+    });
+  } catch {
+    return iso || "";
+  }
+}
+function todayStr() {
+  return new Date().toISOString().slice(0, 10);
+}
+function addDaysStr(isoYYYYMMDD, n) {
+  const dt = new Date(isoYYYYMMDD + "T00:00:00");
+  dt.setTime(dt.getTime() + n * DAY_MS);
+  return dt.toISOString().slice(0, 10);
+}
 
-function isOverdue(task, todayStr) {
+function isOverdue(task, tStr) {
   if (!task.endDate || task.completed) return false;
-  return task.endDate <= todayStr;
+  return task.endDate < tStr;
+}
+function isDueSoon(task, tStr) {
+  if (!task.endDate || task.completed) return false;
+  const end = task.endDate;
+  return end >= tStr && end <= addDaysStr(tStr, UPCOMING_DUE_DAYS);
+}
+function isStartSoon(task, tStr) {
+  if (!task.startDate || task.completed) return false;
+  const s = task.startDate;
+  return s >= tStr && s <= addDaysStr(tStr, UPCOMING_START_DAYS);
 }
 
 function fillCategorySelects() {
   const categorySelect = document.getElementById("categorySelect");
   const filterCategory = document.getElementById("filterCategory");
 
-  categorySelect.innerHTML = "";
-  const optNone = document.createElement("option");
-  optNone.value = "";
-  optNone.textContent = "(Kategorisiz)";
-  categorySelect.appendChild(optNone);
+  if (categorySelect) {
+    categorySelect.innerHTML = "";
+    const optNone = document.createElement("option");
+    optNone.value = "";
+    optNone.textContent = "(Kategorisiz)";
+    categorySelect.appendChild(optNone);
 
-  categories.forEach((cat) => {
-    const opt = document.createElement("option");
-    opt.value = cat;
-    opt.textContent = cat;
-    categorySelect.appendChild(opt);
-  });
+    categories.forEach((cat) => {
+      const opt = document.createElement("option");
+      opt.value = cat;
+      opt.textContent = cat;
+      categorySelect.appendChild(opt);
+    });
+  }
 
-  filterCategory.innerHTML = "";
-  const all = document.createElement("option");
-  all.value = "Tümü";
-  all.textContent = "Tümü";
-  filterCategory.appendChild(all);
+  if (filterCategory) {
+    filterCategory.innerHTML = "";
+    const all = document.createElement("option");
+    all.value = "Tümü";
+    all.textContent = "Tümü";
+    filterCategory.appendChild(all);
 
-  const none = document.createElement("option");
-  none.value = "(Kategorisiz)";
-  none.textContent = "(Kategorisiz)";
-  filterCategory.appendChild(none);
+    const none = document.createElement("option");
+    none.value = "(Kategorisiz)";
+    none.textContent = "(Kategorisiz)";
+    filterCategory.appendChild(none);
 
-  categories.forEach((cat) => {
-    const opt = document.createElement("option");
-    opt.value = cat;
-    opt.textContent = cat;
-    filterCategory.appendChild(opt);
-  });
+    categories.forEach((cat) => {
+      const opt = document.createElement("option");
+      opt.value = cat;
+      opt.textContent = cat;
+      filterCategory.appendChild(opt);
+    });
 
-  filterCategory.value = uiState.filterCategory;
+    filterCategory.value = uiState.filterCategory;
+  }
 }
 
 function renderCategoryList() {
   const ul = document.getElementById("categoryList");
+  if (!ul) return;
+
   ul.innerHTML = "";
 
   if (categories.length === 0) {
@@ -191,8 +227,8 @@ function addTask(title, startStr, endStr, categoryStr) {
     return;
   }
 
-  let start = startStr?.trim() || "";
-  let end = endStr?.trim() || "";
+  const start = (startStr || "").trim();
+  const end = (endStr || "").trim();
 
   if (start && !isValidDateStr(start)) {
     alert("Başlangıç tarihi formatı geçersiz. (YYYY-AA-GG)");
@@ -223,17 +259,16 @@ function addTask(title, startStr, endStr, categoryStr) {
     category: category,
   };
 
-  tasks.push(newTask);
+  tasks.unshift(newTask);
+
   saveTasks();
   renderTasks();
 }
-
 function deleteTask(id) {
   tasks = tasks.filter((t) => t.id !== id);
   saveTasks();
   renderTasks();
 }
-
 function toggleCompleted(id, checked) {
   const t = tasks.find((x) => x.id === id);
   if (!t) return;
@@ -332,6 +367,14 @@ function editTask(id) {
   );
 }
 
+function statusPriority(task, tStr) {
+  if (task.completed) return 4;
+  if (isOverdue(task, tStr)) return 0;
+  if (isDueSoon(task, tStr)) return 1;
+  if (isStartSoon(task, tStr)) return 2;
+  return 3;
+}
+
 function getFilteredSortedTasks() {
   const q = uiState.search.trim().toLowerCase();
   const cat = uiState.filterCategory;
@@ -344,12 +387,26 @@ function getFilteredSortedTasks() {
         : cat === "(Kategorisiz)"
         ? (t.category || "") === ""
         : (t.category || "") === cat;
-
     if (!categoryMatch) return false;
+
+    if (uiState.filterStatus === "active" && t.completed) return false;
+    if (uiState.filterStatus === "completed" && !t.completed) return false;
+
+    const taskStart = t.startDate || t.endDate || "0000-01-01";
+    const taskEnd = t.endDate || t.startDate || "9999-12-31";
+    const fs = uiState.filterStart || "0000-01-01";
+    const fe = uiState.filterEnd || "9999-12-31";
+    const overlap =
+      (!uiState.filterStart && !uiState.filterEnd) ||
+      (taskStart <= fe && taskEnd >= fs);
+    if (!overlap) return false;
+
     if (!q) return true;
     const hay = (t.title + " " + (t.category || "")).toLowerCase();
     return hay.includes(q);
   });
+
+  const tStr = todayStr();
 
   list.sort((a, b) => {
     switch (sort) {
@@ -371,6 +428,19 @@ function getFilteredSortedTasks() {
         const bb = b.endDate || "0001-01-01";
         return new Date(bb) - new Date(aa);
       }
+      case "status": {
+        const pa = statusPriority(a, tStr);
+        const pb = statusPriority(b, tStr);
+        if (pa !== pb) return pa - pb;
+
+        if (!a.completed && !b.completed) {
+          const adue = a.endDate || "9999-12-31";
+          const bdue = b.endDate || "9999-12-31";
+          const cmpDue = new Date(adue) - new Date(bdue);
+          if (cmpDue !== 0) return cmpDue;
+        }
+        return new Date(b.createdAt) - new Date(a.createdAt);
+      }
       default:
         return 0;
     }
@@ -379,49 +449,169 @@ function getFilteredSortedTasks() {
   return list;
 }
 
+function makeTaskListItem(task, tStr) {
+  const li = document.createElement("li");
+  li.dataset.taskId = String(task.id);
+
+  if (isOverdue(task, tStr)) li.classList.add("overdue");
+  else if (isDueSoon(task, tStr)) li.classList.add("due-soon");
+  if (isStartSoon(task, tStr)) li.classList.add("start-soon");
+
+  const cb = document.createElement("input");
+  cb.type = "checkbox";
+  cb.checked = !!task.completed;
+  cb.addEventListener("change", () => toggleCompleted(task.id, cb.checked));
+
+  const title = document.createElement("span");
+  title.className = "title";
+  title.textContent = task.title;
+
+  const cat = document.createElement("span");
+  cat.className = "category-label";
+  if (task.category) {
+    cat.innerHTML = `📂 <strong>${task.category}</strong>`;
+  } else {
+    cat.innerHTML = `<span class="no-category">—</span>`;
+  }
+
+  const range = document.createElement("small");
+  const rangeText = fmtRange(task.startDate, task.endDate);
+  if (rangeText) range.textContent = " " + rangeText;
+
+  const created = document.createElement("small");
+  created.textContent = " • oluşturuldu: " + fmtCreatedAt(task.createdAt);
+
+  const editBtn = document.createElement("button");
+  editBtn.textContent = "Düzenle";
+  editBtn.addEventListener("click", () => editTask(task.id));
+
+  const delBtn = document.createElement("button");
+  delBtn.textContent = "Sil";
+  delBtn.addEventListener("click", () => deleteTask(task.id));
+
+  li.append(cb, title, cat, range, created, editBtn, delBtn);
+  return li;
+}
+
 function renderTasks() {
   const listEl = document.getElementById("task-list");
+  if (!listEl) return;
   listEl.innerHTML = "";
-  const today = new Date().toISOString().slice(0, 10);
+
+  const tStr = todayStr();
   const list = getFilteredSortedTasks();
 
-  list.forEach((task) => {
-    const li = document.createElement("li");
-    li.dataset.taskId = String(task.id);
-    if (isOverdue(task, today)) li.classList.add("overdue");
+  list.forEach((task) => listEl.appendChild(makeTaskListItem(task, tStr)));
 
-    const cb = document.createElement("input");
-    cb.type = "checkbox";
-    cb.checked = !!task.completed;
-    cb.addEventListener("change", () => toggleCompleted(task.id, cb.checked));
+  const counter = document.getElementById("counter");
+  if (counter)
+    counter.textContent = `${list.length} görev (toplam: ${tasks.length})`;
 
-    const title = document.createElement("span");
-    title.className = "title";
-    title.textContent = task.title;
+  const nonCompletedHeader = document.getElementById("non-completed-task");
+  const nonCompletedList = document.getElementById("non-completed-task-list");
+  const completedHeader = document.getElementById("completed-task");
+  const completedList = document.getElementById("completed-task-list");
 
-    const cat = document.createElement("span");
-    cat.className = "pill";
-    cat.textContent = task.category ? task.category : "—";
+  const upcomingStartHeader = document.getElementById("upcoming-start-header");
+  const upcomingStartList = document.getElementById("upcoming-start-list");
+  const upcomingDueHeader = document.getElementById("upcoming-due-header");
+  const upcomingDueList = document.getElementById("upcoming-due-list");
 
-    const range = document.createElement("small");
-    const rangeText = fmtRange(task.startDate, task.endDate);
-    if (rangeText) range.textContent = " " + rangeText;
+  if (nonCompletedList) nonCompletedList.innerHTML = "";
+  if (completedList) completedList.innerHTML = "";
+  if (upcomingStartList) upcomingStartList.innerHTML = "";
+  if (upcomingDueList) upcomingDueList.innerHTML = "";
 
-    const editBtn = document.createElement("button");
-    editBtn.textContent = "Düzenle";
-    editBtn.addEventListener("click", () => editTask(task.id));
+  const pending = list.filter((t) => !t.completed);
+  const done = list.filter((t) => t.completed);
+  const startSoon = list.filter((t) => !t.completed && isStartSoon(t, tStr));
+  const dueSoon = list.filter((t) => !t.completed && isDueSoon(t, tStr));
 
-    const delBtn = document.createElement("button");
-    delBtn.textContent = "Sil";
-    delBtn.addEventListener("click", () => deleteTask(task.id));
+  if (nonCompletedHeader && nonCompletedList) {
+    nonCompletedHeader.textContent = `Tamamlanması Gereken Görevler (${pending.length})`;
+    nonCompletedHeader.hidden = pending.length === 0;
+    nonCompletedList.hidden = pending.length === 0;
+    pending.forEach((t) =>
+      nonCompletedList.appendChild(makeTaskListItem(t, tStr))
+    );
+  }
+  if (completedHeader && completedList) {
+    completedHeader.textContent = `Tamamlanmış Görevler (${done.length})`;
+    completedHeader.hidden = done.length === 0;
+    completedList.hidden = done.length === 0;
+    done.forEach((t) => completedList.appendChild(makeTaskListItem(t, tStr)));
+  }
+  if (upcomingStartHeader && upcomingStartList) {
+    upcomingStartHeader.textContent = `Yaklaşan Başlangıçlar (${startSoon.length})`;
+    upcomingStartHeader.hidden = startSoon.length === 0;
+    upcomingStartList.hidden = startSoon.length === 0;
+    startSoon.forEach((t) =>
+      upcomingStartList.appendChild(makeTaskListItem(t, tStr))
+    );
+  }
+  if (upcomingDueHeader && upcomingDueList) {
+    upcomingDueHeader.textContent = `Bitirme Tarihi Yaklaşanlar (${dueSoon.length})`;
+    upcomingDueHeader.hidden = dueSoon.length === 0;
+    upcomingDueList.hidden = dueSoon.length === 0;
+    dueSoon.forEach((t) =>
+      upcomingDueList.appendChild(makeTaskListItem(t, tStr))
+    );
+  }
+}
 
-    li.append(cb, title, cat, range, editBtn, delBtn);
-    listEl.appendChild(li);
+function fillQuickCategorySelect() {
+  const sel = document.getElementById("qCategory");
+  if (!sel) return;
+  sel.innerHTML = "";
+
+  const none = document.createElement("option");
+  none.value = "";
+  none.textContent = "(Kategorisiz)";
+  sel.appendChild(none);
+
+  categories.forEach((cat) => {
+    const opt = document.createElement("option");
+    opt.value = cat;
+    opt.textContent = cat;
+    sel.appendChild(opt);
   });
+}
+function toggleQuickDetails(show) {
+  const sec = document.getElementById("qDetails");
+  const btn = document.getElementById("qToggleDetails");
+  const willShow = show ?? sec.hasAttribute("hidden");
 
-  document.getElementById(
-    "counter"
-  ).textContent = `${list.length} görev (toplam: ${tasks.length})`;
+  if (willShow) {
+    sec.removeAttribute("hidden");
+    btn.textContent = "Detayı gizle";
+    btn.setAttribute("aria-expanded", "true");
+    fillQuickCategorySelect();
+    const s = document.getElementById("qStart");
+    if (s) s.focus();
+  } else {
+    sec.setAttribute("hidden", "");
+    btn.textContent = "Detay ekle";
+    btn.setAttribute("aria-expanded", "false");
+    const s = document.getElementById("qStart");
+    const e = document.getElementById("qEnd");
+    const c = document.getElementById("qCategory");
+    if (s) s.value = "";
+    if (e) e.value = "";
+    if (c) c.value = "";
+  }
+}
+function openQuickDialog(prefillTitle = "") {
+  const dlg = document.getElementById("quickDialog");
+  const t = document.getElementById("qTitle");
+  if (t) t.value = prefillTitle || "";
+  toggleQuickDetails(false);
+  if (typeof dlg.showModal === "function") dlg.showModal();
+  else dlg.setAttribute("open", "");
+}
+function closeQuickDialog() {
+  const dlg = document.getElementById("quickDialog");
+  if (typeof dlg.close === "function") dlg.close();
+  else dlg.removeAttribute("open");
 }
 
 window.addEventListener("load", () => {
@@ -431,78 +621,183 @@ window.addEventListener("load", () => {
   renderCategoryList();
   renderTasks();
 
-  document.getElementById("taskForm").addEventListener("submit", (e) => {
-    e.preventDefault();
-    const input = document.getElementById("taskInput");
-    const startInput = document.getElementById("startDate");
-    const endInput = document.getElementById("endDate");
-    const categorySelect = document.getElementById("categorySelect");
+  const fab = document.getElementById("fabAdd");
+  if (fab) fab.addEventListener("click", () => openQuickDialog());
 
-    addTask(
-      input.value,
-      startInput.value,
-      endInput.value,
-      categorySelect.value
-    );
+  const qForm = document.getElementById("quickForm");
+  const qCancel = document.getElementById("qCancelBtn");
+  const qToggle = document.getElementById("qToggleDetails");
+  if (qToggle) qToggle.addEventListener("click", () => toggleQuickDetails());
+  if (qCancel) {
+    qCancel.addEventListener("click", () => {
+      const t = document.getElementById("qTitle");
+      if (t) t.value = "";
+      toggleQuickDetails(false);
+      closeQuickDialog();
+    });
+  }
+  if (qForm) {
+    qForm.addEventListener("submit", (e) => {
+      e.preventDefault();
+      const title = (document.getElementById("qTitle").value || "").trim();
+      if (!title) {
+        alert("Başlık gerekli.");
+        return;
+      }
+      const detailsVisible = !document
+        .getElementById("qDetails")
+        .hasAttribute("hidden");
+      let s = "",
+        e2 = "",
+        c = "";
+      if (detailsVisible) {
+        s = document.getElementById("qStart").value;
+        e2 = document.getElementById("qEnd").value;
+        c = document.getElementById("qCategory").value;
+      }
+      addTask(title, s, e2, c);
 
-    input.value = "";
-    startInput.value = "";
-    endInput.value = "";
-    categorySelect.value = "";
-    input.focus();
-  });
+      document.getElementById("qTitle").value = "";
+      toggleQuickDetails(false);
+      closeQuickDialog();
+    });
+  }
 
-  document.getElementById("clearBtn").addEventListener("click", () => {
-    if (confirm("Tüm görevleri silmek istediğine emin misin?")) {
-      tasks = [];
-      saveTasks();
+  const taskForm = document.getElementById("taskForm");
+  if (taskForm) {
+    taskForm.addEventListener("submit", (e) => {
+      e.preventDefault();
+      const input = document.getElementById("taskInput");
+      const startInput = document.getElementById("startDate");
+      const endInput = document.getElementById("endDate");
+      const categorySelect = document.getElementById("categorySelect");
+
+      addTask(
+        input.value,
+        startInput.value,
+        endInput.value,
+        categorySelect.value
+      );
+
+      input.value = "";
+      startInput.value = "";
+      endInput.value = "";
+      categorySelect.value = "";
+      input.focus();
+    });
+  }
+
+  const clearBtn = document.getElementById("clearBtn");
+  if (clearBtn) {
+    clearBtn.addEventListener("click", () => {
+      if (confirm("Tüm görevleri silmek istediğine emin misin?")) {
+        tasks = [];
+        saveTasks();
+        renderTasks();
+      }
+    });
+  }
+
+  const addCategoryBtn = document.getElementById("addCategoryBtn");
+  if (addCategoryBtn) {
+    addCategoryBtn.addEventListener("click", () => {
+      const inp = document.getElementById("newCategoryInput");
+      const raw = (inp.value || "").trim();
+      if (!raw) {
+        alert("Kategori adı boş olamaz.");
+        return;
+      }
+      if (categories.includes(raw)) {
+        alert("Bu kategori zaten var.");
+        return;
+      }
+
+      categories.push(raw);
+      categories.sort((a, b) => a.localeCompare(b, "tr"));
+      saveCategories();
+
+      inp.value = "";
+      fillCategorySelects();
+      renderCategoryList();
+
+      const detailsVisible =
+        document.getElementById("qDetails") &&
+        !document.getElementById("qDetails").hasAttribute("hidden");
+      if (detailsVisible) fillQuickCategorySelect();
+    });
+  }
+
+  const searchInput = document.getElementById("searchInput");
+  if (searchInput) {
+    searchInput.addEventListener("input", (e) => {
+      uiState.search = e.target.value || "";
       renderTasks();
-    }
-  });
+    });
+  }
 
-  document.getElementById("addCategoryBtn").addEventListener("click", () => {
-    const inp = document.getElementById("newCategoryInput");
-    const raw = (inp.value || "").trim();
-    if (!raw) {
-      alert("Kategori adı boş olamaz.");
-      return;
-    }
-    if (categories.includes(raw)) {
-      alert("Bu kategori zaten var.");
-      return;
-    }
+  const filterCategory = document.getElementById("filterCategory");
+  if (filterCategory) {
+    filterCategory.addEventListener("change", (e) => {
+      uiState.filterCategory = e.target.value;
+      renderTasks();
+    });
+  }
 
-    categories.push(raw);
-    categories.sort((a, b) => a.localeCompare(b, "tr"));
-    saveCategories();
+  const sortSelect = document.getElementById("sortSelect");
+  if (sortSelect) {
+    sortSelect.addEventListener("change", (e) => {
+      uiState.sort = e.target.value;
+      renderTasks();
+    });
+  }
 
-    inp.value = "";
-    fillCategorySelects();
-    renderCategoryList();
-  });
+  const resetFiltersBtn = document.getElementById("resetFiltersBtn");
+  if (resetFiltersBtn) {
+    resetFiltersBtn.addEventListener("click", () => {
+      uiState.search = "";
+      uiState.filterCategory = "Tümü";
+      uiState.sort = "createdDesc";
+      uiState.filterStatus = "all";
+      uiState.filterStart = "";
+      uiState.filterEnd = "";
 
-  document.getElementById("searchInput").addEventListener("input", (e) => {
-    uiState.search = e.target.value || "";
-    renderTasks();
-  });
+      const sI = document.getElementById("searchInput");
+      const fC = document.getElementById("filterCategory");
+      const sS = document.getElementById("sortSelect");
+      if (sI) sI.value = "";
+      if (fC) fC.value = "Tümü";
+      if (sS) sS.value = "createdDesc";
 
-  document.getElementById("filterCategory").addEventListener("change", (e) => {
-    uiState.filterCategory = e.target.value;
-    renderTasks();
-  });
+      const fStatus = document.getElementById("filterStatus");
+      const fStart = document.getElementById("filterStart");
+      const fEnd = document.getElementById("filterEnd");
+      if (fStatus) fStatus.value = "all";
+      if (fStart) fStart.value = "";
+      if (fEnd) fEnd.value = "";
 
-  document.getElementById("sortSelect").addEventListener("change", (e) => {
-    uiState.sort = e.target.value;
-    renderTasks();
-  });
+      renderTasks();
+    });
+  }
 
-  document.getElementById("resetFiltersBtn").addEventListener("click", () => {
-    uiState.search = "";
-    uiState.filterCategory = "Tümü";
-    uiState.sort = "createdAsc";
-    document.getElementById("searchInput").value = "";
-    document.getElementById("filterCategory").value = "Tümü";
-    document.getElementById("sortSelect").value = "createdAsc";
-    renderTasks();
-  });
+  const filterStatus = document.getElementById("filterStatus");
+  if (filterStatus) {
+    filterStatus.addEventListener("change", (e) => {
+      uiState.filterStatus = e.target.value || "all";
+      renderTasks();
+    });
+  }
+  const filterStart = document.getElementById("filterStart");
+  if (filterStart) {
+    filterStart.addEventListener("change", (e) => {
+      uiState.filterStart = e.target.value || "";
+      renderTasks();
+    });
+  }
+  const filterEnd = document.getElementById("filterEnd");
+  if (filterEnd) {
+    filterEnd.addEventListener("change", (e) => {
+      uiState.filterEnd = e.target.value || "";
+      renderTasks();
+    });
+  }
 });
